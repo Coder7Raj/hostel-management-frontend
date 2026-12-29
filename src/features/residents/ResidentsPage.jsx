@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Check,
+  Clock3,
   Copy,
   Link2,
   Mail,
@@ -52,6 +54,7 @@ function StatusBadge({ status }) {
   const styles = {
     ACTIVE: "bg-emerald-50 text-emerald-700",
     PENDING: "bg-amber-50 text-amber-700",
+    REJECTED: "bg-red-50 text-red-700",
     INACTIVE: "bg-slate-100 text-slate-600",
     LEFT: "bg-red-50 text-red-700",
     CREATED: "bg-blue-50 text-blue-700",
@@ -119,6 +122,9 @@ export default function ResidentsPage() {
     officialLeavingDate: "",
     lastMealDate: "",
   });
+
+  const [rejectingMember, setRejectingMember] = useState(null);
+  const [rejectionReason, setRejectionReason] = useState("");
 
   const membersQuery = useQuery({
     queryKey: ["workspace-members", selectedWorkspaceId],
@@ -221,6 +227,50 @@ export default function ResidentsPage() {
     onError: (error) => toast.error(getError(error)),
   });
 
+  const approveMember = useMutation({
+    mutationFn: async (membershipId) => {
+      const response = await api.post(
+        `/workspaces/${selectedWorkspaceId}/members/${membershipId}/approve`,
+      );
+
+      return response.data;
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: ["workspace-members", selectedWorkspaceId],
+      });
+
+      await queryClient.invalidateQueries({
+        queryKey: ["workspaces"],
+      });
+
+      toast.success("Membership approved successfully.");
+    },
+    onError: (error) => toast.error(getError(error)),
+  });
+
+  const rejectMember = useMutation({
+    mutationFn: async ({ membershipId, reason }) => {
+      const response = await api.post(
+        `/workspaces/${selectedWorkspaceId}/members/${membershipId}/reject`,
+        reason ? { reason } : {},
+      );
+
+      return response.data;
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: ["workspace-members", selectedWorkspaceId],
+      });
+
+      setRejectingMember(null);
+      setRejectionReason("");
+
+      toast.success("Membership request rejected.");
+    },
+    onError: (error) => toast.error(getError(error)),
+  });
+
   function openMemberEditor(member) {
     setEditingMember(member);
     setMemberForm(getMemberEditValues(member));
@@ -265,6 +315,29 @@ export default function ResidentsPage() {
     });
   }
 
+  function handleApprove(member) {
+    const name = member.user?.name || "this resident";
+
+    if (
+      window.confirm(
+        `Approve ${name}'s membership request? They will become an active workspace member.`,
+      )
+    ) {
+      approveMember.mutate(member.id);
+    }
+  }
+
+  function handleReject(event) {
+    event.preventDefault();
+
+    if (!rejectingMember) return;
+
+    rejectMember.mutate({
+      membershipId: rejectingMember.id,
+      reason: rejectionReason.trim(),
+    });
+  }
+
   async function copyInvitation(url) {
     try {
       await navigator.clipboard.writeText(url);
@@ -303,6 +376,10 @@ export default function ResidentsPage() {
 
   const members = membersQuery.data || [];
   const invitations = invitationsQuery.data || [];
+  const pendingMembers = members.filter(
+    (member) => member.status === "PENDING",
+  );
+  const activeMembers = members.filter((member) => member.status === "ACTIVE");
 
   return (
     <div className="space-y-7">
@@ -316,7 +393,8 @@ export default function ResidentsPage() {
             Residents & invitations
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            Manage members and invite people to your workspace.
+            Manage members, approve requests, and invite people to your
+            workspace.
           </p>
         </div>
 
@@ -333,7 +411,7 @@ export default function ResidentsPage() {
         </button>
       </section>
 
-      <section className="grid gap-4 sm:grid-cols-3">
+      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex items-center justify-between">
             <span className="text-sm font-medium text-slate-500">
@@ -355,12 +433,25 @@ export default function ResidentsPage() {
             <UserRound size={19} className="text-emerald-600" />
           </div>
           <p className="mt-3 text-3xl font-bold text-slate-900">
-            {membersQuery.isLoading
-              ? "—"
-              : members.filter((member) => member.status === "ACTIVE").length}
+            {membersQuery.isLoading ? "—" : activeMembers.length}
           </p>
           <p className="mt-1 text-xs text-slate-400">
             Currently active residents
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-medium text-slate-500">
+              Pending requests
+            </span>
+            <Clock3 size={19} className="text-amber-600" />
+          </div>
+          <p className="mt-3 text-3xl font-bold text-slate-900">
+            {membersQuery.isLoading ? "—" : pendingMembers.length}
+          </p>
+          <p className="mt-1 text-xs text-slate-400">
+            Waiting for admin approval
           </p>
         </div>
 
@@ -419,6 +510,119 @@ export default function ResidentsPage() {
         </section>
       )}
 
+      {/* Pending member approval */}
+      <section className="overflow-hidden rounded-2xl border border-amber-200 bg-white shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-amber-100 bg-amber-50/50 p-5">
+          <div>
+            <div className="flex items-center gap-2">
+              <Clock3 size={18} className="text-amber-600" />
+              <h2 className="font-bold text-slate-900">Pending requests</h2>
+              {pendingMembers.length > 0 && (
+                <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-800">
+                  {pendingMembers.length}
+                </span>
+              )}
+            </div>
+            <p className="mt-1 text-xs text-slate-500">
+              Review and approve or reject people requesting to join.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => membersQuery.refetch()}
+            disabled={membersQuery.isFetching}
+            className="inline-flex items-center gap-2 rounded-lg border border-amber-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-amber-50 disabled:opacity-50"
+          >
+            <RefreshCw
+              size={14}
+              className={membersQuery.isFetching ? "animate-spin" : ""}
+            />
+            Refresh
+          </button>
+        </div>
+
+        {membersQuery.isLoading ? (
+          <div className="p-8 text-center text-sm text-slate-500">
+            Loading pending requests...
+          </div>
+        ) : membersQuery.isError ? (
+          <div className="p-8 text-center text-sm text-red-600">
+            {getError(membersQuery.error)}
+          </div>
+        ) : pendingMembers.length === 0 ? (
+          <div className="p-8 text-center">
+            <Check className="mx-auto mb-3 text-emerald-500" size={30} />
+            <p className="font-semibold text-slate-800">No pending requests</p>
+            <p className="mt-1 text-sm text-slate-500">
+              New membership requests will appear here.
+            </p>
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {pendingMembers.map((member) => (
+              <div
+                key={member.id}
+                className="flex flex-col justify-between gap-4 p-5 lg:flex-row lg:items-center"
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="font-semibold text-slate-900">
+                      {member.user?.name || "Unknown resident"}
+                    </p>
+                    <StatusBadge status="PENDING" />
+                  </div>
+
+                  <p className="mt-1 text-sm text-slate-500">
+                    {member.user?.email || "No email"}
+                  </p>
+
+                  {member.user?.phone && (
+                    <p className="mt-1 text-xs text-slate-400">
+                      {member.user.phone}
+                    </p>
+                  )}
+
+                  <div className="mt-2">
+                    <RoleBadges roles={member.roles} />
+                  </div>
+
+                  <p className="mt-2 text-xs text-slate-400">
+                    Request received: {formatDate(member.createdAt)}
+                  </p>
+                </div>
+
+                <div className="flex shrink-0 gap-2">
+                  <button
+                    type="button"
+                    disabled={approveMember.isPending || rejectMember.isPending}
+                    onClick={() => handleApprove(member)}
+                    className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Check size={15} />
+                    Approve
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={approveMember.isPending || rejectMember.isPending}
+                    onClick={() => {
+                      setRejectingMember(member);
+                      setRejectionReason("");
+                    }}
+                    className="inline-flex items-center justify-center gap-2 rounded-lg border border-red-200 px-4 py-2.5 text-xs font-semibold text-red-600 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <XCircle size={15} />
+                    Reject
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Workspace members */}
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-5">
           <div>
@@ -512,6 +716,7 @@ export default function ResidentsPage() {
                     </td>
                     <td className="px-5 py-4 text-right">
                       {member.status !== "PENDING" &&
+                        member.status !== "REJECTED" &&
                         !member.roles?.some(
                           (item) =>
                             (typeof item === "string" ? item : item.role) ===
@@ -536,6 +741,7 @@ export default function ResidentsPage() {
         )}
       </section>
 
+      {/* Invitations */}
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-5">
           <div>
@@ -618,6 +824,7 @@ export default function ResidentsPage() {
         )}
       </section>
 
+      {/* Create invitation modal */}
       {inviteOpen && (
         <div className="fixed inset-0 z-100 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm">
           <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
@@ -731,6 +938,83 @@ export default function ResidentsPage() {
         </div>
       )}
 
+      {/* Reject membership modal */}
+      {rejectingMember && (
+        <div className="fixed inset-0 z-110 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">
+                  Reject membership request
+                </h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  {rejectingMember.user?.name || "This resident"}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setRejectingMember(null);
+                  setRejectionReason("");
+                }}
+                disabled={rejectMember.isPending}
+                className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 disabled:opacity-50"
+              >
+                <XCircle size={19} />
+              </button>
+            </div>
+
+            <form onSubmit={handleReject} className="mt-6 space-y-4">
+              <div>
+                <label className="mb-2 block text-sm font-semibold text-slate-700">
+                  Reason (optional)
+                </label>
+                <textarea
+                  rows={4}
+                  maxLength={500}
+                  value={rejectionReason}
+                  onChange={(event) => setRejectionReason(event.target.value)}
+                  placeholder="Explain why this membership request is being rejected..."
+                  className="w-full resize-y rounded-xl border border-slate-200 px-3 py-3 text-sm outline-none focus:border-red-400"
+                />
+                <p className="mt-1 text-right text-xs text-slate-400">
+                  {rejectionReason.length}/500
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-red-100 bg-red-50 p-3 text-xs leading-5 text-red-700">
+                This request will be marked as REJECTED. The resident will not
+                become an active workspace member.
+              </div>
+
+              <div className="flex gap-3 pt-2">
+                <button
+                  type="button"
+                  disabled={rejectMember.isPending}
+                  onClick={() => {
+                    setRejectingMember(null);
+                    setRejectionReason("");
+                  }}
+                  className="flex-1 rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="submit"
+                  disabled={rejectMember.isPending}
+                  className="flex-1 rounded-xl bg-red-600 px-4 py-3 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                >
+                  {rejectMember.isPending ? "Rejecting..." : "Reject request"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit resident membership modal */}
       {editingMember && (
         <div className="fixed inset-0 z-110 flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4 backdrop-blur-sm">
           <div className="my-auto w-full max-w-xl rounded-2xl bg-white p-6 shadow-2xl">
