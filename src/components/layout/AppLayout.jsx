@@ -12,6 +12,7 @@ import {
   Receipt,
   RefreshCw,
   Settings,
+  ShieldCheck,
   Users,
   Utensils,
   Wallet,
@@ -29,6 +30,11 @@ import CreateWorkspaceDialog from "../../features/workspaces/CreateWorkspaceDial
 const navigation = [
   { label: "Overview", path: "/app", icon: LayoutDashboard },
   { label: "Residents", path: "/app/residents", icon: Users },
+  {
+    label: "Manager assignments",
+    path: "/app/manager-assignments",
+    icon: ShieldCheck,
+  },
   { label: "Meal management", path: "/app/meals", icon: Utensils },
   { label: "Finance & expenses", path: "/app/finance", icon: Wallet },
   { label: "Rice management", path: "/app/rice", icon: Wheat },
@@ -67,8 +73,8 @@ function SidebarContent({ onNavigate, onCreateWorkspace }) {
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex h-[76px] items-center gap-3 border-b border-white/10 px-5">
-        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-400 to-blue-600 shadow-lg shadow-blue-950/30">
+      <div className="flex h-19 items-center gap-3 border-b border-white/10 px-5">
+        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-linear-to-br from-cyan-400 to-blue-600 shadow-lg shadow-blue-950/30">
           <Building2 size={21} className="text-white" />
         </div>
         <div>
@@ -90,7 +96,7 @@ function SidebarContent({ onNavigate, onCreateWorkspace }) {
           type="button"
           onClick={() => setWorkspaceMenuOpen((value) => !value)}
           aria-expanded={workspaceMenuOpen}
-          className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/[0.06] p-3 text-left transition hover:border-white/20 hover:bg-white/[0.1]"
+          className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/6 p-3 text-left transition hover:border-white/20 hover:bg-white/[0.1]"
         >
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-cyan-400/15 text-cyan-300">
             <Building2 size={18} />
@@ -176,7 +182,7 @@ function SidebarContent({ onNavigate, onCreateWorkspace }) {
                       className={`flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left transition ${
                         active
                           ? "bg-cyan-400/10 text-cyan-200"
-                          : "text-slate-300 hover:bg-white/[0.06]"
+                          : "text-slate-300 hover:bg-white/6"
                       }`}
                     >
                       <Building2 size={16} className="shrink-0" />
@@ -230,8 +236,8 @@ function SidebarContent({ onNavigate, onCreateWorkspace }) {
                 className={({ isActive }) =>
                   `group flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium transition-all ${
                     isActive
-                      ? "bg-gradient-to-r from-cyan-500/20 to-blue-500/10 text-cyan-200 shadow-inner shadow-cyan-400/5"
-                      : "text-slate-400 hover:bg-white/[0.06] hover:text-white"
+                      ? "bg-linear-to-r from-cyan-500/20 to-blue-500/10 text-cyan-200 shadow-inner shadow-cyan-400/5"
+                      : "text-slate-400 hover:bg-white/6 hover:text-white"
                   }`
                 }
               >
@@ -244,7 +250,7 @@ function SidebarContent({ onNavigate, onCreateWorkspace }) {
       </div>
 
       <div className="border-t border-white/10 p-4">
-        <div className="rounded-xl bg-white/[0.04] p-3">
+        <div className="rounded-xl bg-white/4 p-3">
           <p className="text-xs font-semibold text-slate-300">HostelFlow</p>
           <p className="mt-1 text-[11px] text-slate-500">
             Transparent hostel management
@@ -311,7 +317,7 @@ export default function AppLayout() {
               animate={{ x: 0 }}
               exit={{ x: -290 }}
               transition={{ type: "spring", damping: 28, stiffness: 280 }}
-              className="fixed inset-y-0 left-0 z-50 w-[280px] bg-[#101b2d] shadow-2xl lg:hidden"
+              className="fixed inset-y-0 left-0 z-50 w-70 bg-[#101b2d] shadow-2xl lg:hidden"
             >
               <div className="absolute right-3 top-5 z-10">
                 <button
@@ -334,7 +340,7 @@ export default function AppLayout() {
       </AnimatePresence>
 
       <div className="min-h-screen lg:pl-[270px]">
-        <header className="sticky top-0 z-30 flex h-[76px] items-center justify-between border-b border-slate-200/80 bg-white/90 px-4 backdrop-blur-xl sm:px-7">
+        <header className="sticky top-0 z-30 flex h-19 items-center justify-between border-b border-slate-200/80 bg-white/90 px-4 backdrop-blur-xl sm:px-7">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"

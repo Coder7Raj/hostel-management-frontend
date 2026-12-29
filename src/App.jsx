@@ -8,6 +8,7 @@ import AppLayout from "./components/layout/AppLayout";
 import AuthPage from "./features/auth/AuthPage";
 import DashboardPage from "./features/dashboard/DashboardPage";
 import JoinInvitationPage from "./features/invitations/JoinInvitationPage";
+import ManagerAssignmentsPage from "./features/manager-assignments/ManagerAssignmentsPage";
 import ResidentsPage from "./features/residents/ResidentsPage";
 
 function ModulePlaceholder({ title }) {
@@ -45,6 +46,10 @@ export default function App() {
         <Route path="/app" element={<AppLayout />}>
           <Route index element={<DashboardPage />} />
           <Route path="residents" element={<ResidentsPage />} />
+          <Route
+            path="manager-assignments"
+            element={<ManagerAssignmentsPage />}
+          />
 
           <Route
             path="meals"
