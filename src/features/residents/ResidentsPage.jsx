@@ -3,6 +3,7 @@ import {
   Copy,
   Link2,
   Mail,
+  Pencil,
   Plus,
   RefreshCw,
   ShieldCheck,
@@ -30,6 +31,21 @@ function formatDate(value) {
     dateStyle: "medium",
     timeZone: "Asia/Dhaka",
   }).format(new Date(value));
+}
+
+function toDateInput(value) {
+  if (!value) return "";
+  return new Date(value).toISOString().slice(0, 10);
+}
+
+function getMemberEditValues(member) {
+  return {
+    status: member.status || "ACTIVE",
+    officialJoiningDate: toDateInput(member.officialJoiningDate),
+    firstMealDate: toDateInput(member.firstMealDate),
+    officialLeavingDate: toDateInput(member.officialLeavingDate),
+    lastMealDate: toDateInput(member.lastMealDate),
+  };
 }
 
 function StatusBadge({ status }) {
@@ -95,6 +111,15 @@ export default function ResidentsPage() {
   const [requiresApproval, setRequiresApproval] = useState(false);
   const [createdInvitation, setCreatedInvitation] = useState(null);
 
+  const [editingMember, setEditingMember] = useState(null);
+  const [memberForm, setMemberForm] = useState({
+    status: "ACTIVE",
+    officialJoiningDate: "",
+    firstMealDate: "",
+    officialLeavingDate: "",
+    lastMealDate: "",
+  });
+
   const membersQuery = useQuery({
     queryKey: ["workspace-members", selectedWorkspaceId],
     queryFn: async () => {
@@ -157,6 +182,88 @@ export default function ResidentsPage() {
     },
     onError: (error) => toast.error(getError(error)),
   });
+
+  const updateMember = useMutation({
+    mutationFn: async ({ membershipId, values }) => {
+      const payload = { status: values.status };
+
+      if (values.officialJoiningDate) {
+        payload.officialJoiningDate = values.officialJoiningDate;
+      }
+
+      if (values.firstMealDate) {
+        payload.firstMealDate = values.firstMealDate;
+      }
+
+      if (values.officialLeavingDate) {
+        payload.officialLeavingDate = values.officialLeavingDate;
+      }
+
+      if (values.lastMealDate) {
+        payload.lastMealDate = values.lastMealDate;
+      }
+
+      const response = await api.patch(
+        `/workspaces/${selectedWorkspaceId}/members/${membershipId}`,
+        payload,
+      );
+
+      return response.data;
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: ["workspace-members", selectedWorkspaceId],
+      });
+
+      setEditingMember(null);
+      toast.success("Resident membership updated.");
+    },
+    onError: (error) => toast.error(getError(error)),
+  });
+
+  function openMemberEditor(member) {
+    setEditingMember(member);
+    setMemberForm(getMemberEditValues(member));
+  }
+
+  function handleMemberUpdate(event) {
+    event.preventDefault();
+
+    if (
+      memberForm.status === "LEFT" &&
+      (!memberForm.officialLeavingDate || !memberForm.lastMealDate)
+    ) {
+      toast.error(
+        "Leaving date and last meal date are required when marking a resident as LEFT.",
+      );
+      return;
+    }
+
+    if (
+      memberForm.officialJoiningDate &&
+      memberForm.firstMealDate &&
+      memberForm.firstMealDate < memberForm.officialJoiningDate
+    ) {
+      toast.error(
+        "First meal date cannot be before the official joining date.",
+      );
+      return;
+    }
+
+    if (
+      memberForm.officialLeavingDate &&
+      memberForm.lastMealDate &&
+      memberForm.lastMealDate > memberForm.officialLeavingDate
+    ) {
+      toast.error("Last meal date cannot be after the official leaving date.");
+      return;
+    }
+
+    updateMember.mutate({
+      membershipId: editingMember.id,
+      values: memberForm,
+    });
+  }
 
   async function copyInvitation(url) {
     try {
@@ -359,7 +466,7 @@ export default function ResidentsPage() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-left">
+            <table className="w-full min-w-225 text-left">
               <thead className="bg-slate-50 text-xs uppercase tracking-wider text-slate-500">
                 <tr>
                   <th className="px-5 py-4 font-semibold">Resident</th>
@@ -367,6 +474,9 @@ export default function ResidentsPage() {
                   <th className="px-5 py-4 font-semibold">Status</th>
                   <th className="px-5 py-4 font-semibold">First meal date</th>
                   <th className="px-5 py-4 font-semibold">Joined</th>
+                  <th className="px-5 py-4 text-right font-semibold">
+                    Actions
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -399,6 +509,24 @@ export default function ResidentsPage() {
                     </td>
                     <td className="px-5 py-4 text-sm text-slate-600">
                       {formatDate(member.joinedAt)}
+                    </td>
+                    <td className="px-5 py-4 text-right">
+                      {member.status !== "PENDING" &&
+                        !member.roles?.some(
+                          (item) =>
+                            (typeof item === "string" ? item : item.role) ===
+                            "MAIN_ADMIN",
+                        ) &&
+                        member.id !== selectedWorkspace?.membershipId && (
+                          <button
+                            type="button"
+                            onClick={() => openMemberEditor(member)}
+                            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700"
+                          >
+                            <Pencil size={14} />
+                            Edit
+                          </button>
+                        )}
                     </td>
                   </tr>
                 ))}
@@ -491,7 +619,7 @@ export default function ResidentsPage() {
       </section>
 
       {inviteOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-100 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm">
           <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
             <div className="flex items-start justify-between">
               <div>
@@ -598,6 +726,158 @@ export default function ResidentsPage() {
                   {getError(createInvitation.error)}
                 </p>
               )}
+            </form>
+          </div>
+        </div>
+      )}
+
+      {editingMember && (
+        <div className="fixed inset-0 z-110 flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4 backdrop-blur-sm">
+          <div className="my-auto w-full max-w-xl rounded-2xl bg-white p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">
+                  Edit resident membership
+                </h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  {editingMember.user?.name || "Resident"}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setEditingMember(null)}
+                disabled={updateMember.isPending}
+                className="rounded-lg p-2 text-slate-400 hover:bg-slate-100"
+              >
+                <XCircle size={19} />
+              </button>
+            </div>
+
+            <form onSubmit={handleMemberUpdate} className="mt-6 space-y-4">
+              <div>
+                <label className="mb-2 block text-sm font-semibold text-slate-700">
+                  Membership status
+                </label>
+                <select
+                  value={memberForm.status}
+                  onChange={(event) =>
+                    setMemberForm((current) => ({
+                      ...current,
+                      status: event.target.value,
+                    }))
+                  }
+                  disabled={editingMember.status === "LEFT"}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm outline-none focus:border-blue-400 disabled:bg-slate-100"
+                >
+                  <option value="ACTIVE">Active</option>
+                  <option value="INACTIVE">Inactive</option>
+                  <option value="LEFT">Left</option>
+                </select>
+
+                {editingMember.status === "LEFT" && (
+                  <p className="mt-1 text-xs text-amber-700">
+                    A LEFT membership cannot be reactivated.
+                  </p>
+                )}
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="mb-2 block text-sm font-semibold text-slate-700">
+                    Official joining date
+                  </label>
+                  <input
+                    type="date"
+                    value={memberForm.officialJoiningDate}
+                    onChange={(event) =>
+                      setMemberForm((current) => ({
+                        ...current,
+                        officialJoiningDate: event.target.value,
+                      }))
+                    }
+                    className="w-full rounded-xl border border-slate-200 px-3 py-3 text-sm outline-none focus:border-blue-400"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-2 block text-sm font-semibold text-slate-700">
+                    First meal date
+                  </label>
+                  <input
+                    type="date"
+                    value={memberForm.firstMealDate}
+                    onChange={(event) =>
+                      setMemberForm((current) => ({
+                        ...current,
+                        firstMealDate: event.target.value,
+                      }))
+                    }
+                    className="w-full rounded-xl border border-slate-200 px-3 py-3 text-sm outline-none focus:border-blue-400"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-2 block text-sm font-semibold text-slate-700">
+                    Official leaving date
+                  </label>
+                  <input
+                    type="date"
+                    value={memberForm.officialLeavingDate}
+                    onChange={(event) =>
+                      setMemberForm((current) => ({
+                        ...current,
+                        officialLeavingDate: event.target.value,
+                      }))
+                    }
+                    className="w-full rounded-xl border border-slate-200 px-3 py-3 text-sm outline-none focus:border-blue-400"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-2 block text-sm font-semibold text-slate-700">
+                    Last meal date
+                  </label>
+                  <input
+                    type="date"
+                    value={memberForm.lastMealDate}
+                    onChange={(event) =>
+                      setMemberForm((current) => ({
+                        ...current,
+                        lastMealDate: event.target.value,
+                      }))
+                    }
+                    className="w-full rounded-xl border border-slate-200 px-3 py-3 text-sm outline-none focus:border-blue-400"
+                  />
+                </div>
+              </div>
+
+              {memberForm.status === "LEFT" && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-800">
+                  Marking a resident as LEFT requires both leaving dates.
+                  Complete their settlement through the Settlements section
+                  separately.
+                </div>
+              )}
+
+              <div className="flex gap-3 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setEditingMember(null)}
+                  disabled={updateMember.isPending}
+                  className="flex-1 rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="submit"
+                  disabled={updateMember.isPending}
+                  className="flex-1 rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white hover:bg-slate-700 disabled:opacity-50"
+                >
+                  {updateMember.isPending ? "Saving..." : "Save changes"}
+                </button>
+              </div>
             </form>
           </div>
         </div>
