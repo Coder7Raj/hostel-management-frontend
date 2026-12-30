@@ -4,11 +4,13 @@ import {
   CheckCircle2,
   Clock3,
   History,
+  Pencil,
   ShieldCheck,
   UserRound,
   Users,
   Utensils,
   Wheat,
+  XCircle,
 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -72,6 +74,14 @@ function getResidentEmail(assignment) {
 }
 
 function AssignmentStatus({ assignment }) {
+  if (assignment.isCancelled) {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700">
+        <XCircle size={13} />
+        Cancelled
+      </span>
+    );
+  }
   if (assignment.isCurrent) {
     return (
       <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
@@ -202,6 +212,10 @@ export default function ManagerAssignmentsPage() {
   const [managerType, setManagerType] = useState("MEAL_MANAGER");
   const [effectiveFrom, setEffectiveFrom] = useState(getToday());
 
+  const [editingAssignment, setEditingAssignment] = useState(null);
+  const [editMembershipId, setEditMembershipId] = useState("");
+  const [editEffectiveFrom, setEditEffectiveFrom] = useState("");
+
   const membersQuery = useQuery({
     queryKey: ["workspace-members", selectedWorkspaceId],
     queryFn: async () => {
@@ -271,6 +285,71 @@ export default function ManagerAssignmentsPage() {
           ? "Manager assigned successfully."
           : "Manager assignment scheduled successfully.",
       );
+    },
+    onError: (error) => toast.error(getError(error)),
+  });
+
+  const editManager = useMutation({
+    mutationFn: async () => {
+      const response = await api.patch(
+        `/workspaces/${selectedWorkspaceId}/manager-assignments/${editingAssignment.id}`,
+        {
+          membershipId: editMembershipId,
+          effectiveFrom: editEffectiveFrom,
+        },
+      );
+
+      return response.data.data;
+    },
+    onSuccess: async (result) => {
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ["current-manager-assignments", selectedWorkspaceId],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["manager-assignment-history", selectedWorkspaceId],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["workspaces"],
+        }),
+      ]);
+
+      setEditingAssignment(null);
+      setEditMembershipId("");
+      setEditEffectiveFrom("");
+
+      toast.success(
+        result?.effectiveImmediately
+          ? "Scheduled assignment changed to immediate."
+          : "Scheduled assignment updated.",
+      );
+    },
+    onError: (error) => toast.error(getError(error)),
+  });
+
+  const cancelManager = useMutation({
+    mutationFn: async ({ assignmentId, reason }) => {
+      const response = await api.post(
+        `/workspaces/${selectedWorkspaceId}/manager-assignments/${assignmentId}/cancel`,
+        { reason },
+      );
+
+      return response.data;
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ["current-manager-assignments", selectedWorkspaceId],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["manager-assignment-history", selectedWorkspaceId],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["workspaces"],
+        }),
+      ]);
+
+      toast.success("Scheduled assignment cancelled.");
     },
     onError: (error) => toast.error(getError(error)),
   });
@@ -602,6 +681,7 @@ export default function ManagerAssignmentsPage() {
                   <th className="px-5 py-4 font-semibold">Effective from</th>
                   <th className="px-5 py-4 font-semibold">Effective to</th>
                   <th className="px-5 py-4 font-semibold">Status</th>
+                  <th className="px-5 py-4 font-semibold">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -628,6 +708,56 @@ export default function ManagerAssignmentsPage() {
                     <td className="px-5 py-4">
                       <AssignmentStatus assignment={assignment} />
                     </td>
+                    <td className="px-5 py-4">
+                      {assignment.isScheduled && (
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingAssignment(assignment);
+                              setEditMembershipId(assignment.membershipId);
+                              setEditEffectiveFrom(
+                                new Date(assignment.effectiveFrom)
+                                  .toISOString()
+                                  .slice(0, 10),
+                              );
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-blue-200 px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50"
+                          >
+                            <Pencil size={13} />
+                            Edit
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={cancelManager.isPending}
+                            onClick={() => {
+                              const reason = window.prompt(
+                                "Why are you cancelling this scheduled assignment? (Minimum 5 characters)",
+                              );
+
+                              if (reason === null) return;
+
+                              if (reason.trim().length < 5) {
+                                toast.error(
+                                  "Please enter a reason of at least 5 characters.",
+                                );
+                                return;
+                              }
+
+                              cancelManager.mutate({
+                                assignmentId: assignment.id,
+                                reason: reason.trim(),
+                              });
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                          >
+                            <XCircle size={13} />
+                            Cancel
+                          </button>
+                        </div>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -635,6 +765,111 @@ export default function ManagerAssignmentsPage() {
           </div>
         )}
       </section>
+      {editingAssignment && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold text-slate-900">
+                Edit scheduled assignment
+              </h2>
+
+              <button
+                type="button"
+                onClick={() => setEditingAssignment(null)}
+                className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
+              >
+                <XCircle size={20} />
+              </button>
+            </div>
+
+            <p className="mt-2 text-sm text-slate-500">
+              Change the manager or date. Selecting today makes the assignment
+              effective immediately.
+            </p>
+
+            <form
+              className="mt-5 space-y-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+
+                if (!editMembershipId || !editEffectiveFrom) {
+                  toast.error("Select a resident and effective date.");
+                  return;
+                }
+
+                editManager.mutate();
+              }}
+            >
+              <div>
+                <label className="mb-2 block text-sm font-semibold text-slate-700">
+                  Resident
+                </label>
+
+                <select
+                  required
+                  value={editMembershipId}
+                  onChange={(event) => setEditMembershipId(event.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm"
+                >
+                  <option value="">Select resident</option>
+
+                  {activeMembers.map((member) => (
+                    <option key={member.id} value={member.id}>
+                      {member.user?.name || "Unknown resident"}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-2 block text-sm font-semibold text-slate-700">
+                  Effective date
+                </label>
+
+                <input
+                  type="date"
+                  required
+                  value={editEffectiveFrom}
+                  onChange={(event) => setEditEffectiveFrom(event.target.value)}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-3 text-sm"
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setEditEffectiveFrom(getToday())}
+                className="text-sm font-semibold text-blue-700 hover:underline"
+              >
+                Set effective immediately
+              </button>
+
+              {editManager.isError && (
+                <p className="text-sm text-red-600">
+                  {getError(editManager.error)}
+                </p>
+              )}
+
+              <div className="flex justify-end gap-3 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setEditingAssignment(null)}
+                  className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600"
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="submit"
+                  disabled={editManager.isPending}
+                  className="rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
+                >
+                  {editManager.isPending ? "Updating..." : "Save changes"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
