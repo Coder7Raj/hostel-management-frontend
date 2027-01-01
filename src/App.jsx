@@ -10,6 +10,7 @@ import DashboardPage from "./features/dashboard/DashboardPage";
 import JoinInvitationPage from "./features/invitations/JoinInvitationPage";
 import ManagerAssignmentsPage from "./features/manager-assignments/ManagerAssignmentsPage";
 import MealsPage from "./features/meals/MealsPage";
+import MonthlyCyclesPage from "./features/monthly-cycles/MonthlyCyclesPage";
 import ResidentsPage from "./features/residents/ResidentsPage";
 
 function ModulePlaceholder({ title }) {
@@ -53,6 +54,7 @@ export default function App() {
           />
 
           <Route path="meals" element={<MealsPage />} />
+          <Route path="monthly-cycles" element={<MonthlyCyclesPage />} />
           <Route
             path="finance"
             element={<ModulePlaceholder title="Finance & expenses" />}
