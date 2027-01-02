@@ -13,6 +13,7 @@ import ManagerAssignmentsPage from "./features/manager-assignments/ManagerAssign
 import MealsPage from "./features/meals/MealsPage";
 import MonthlyCyclesPage from "./features/monthly-cycles/MonthlyCyclesPage";
 import ResidentsPage from "./features/residents/ResidentsPage";
+import RicePage from "./features/rice/RicePage";
 
 function ModulePlaceholder({ title }) {
   return (
@@ -57,10 +58,7 @@ export default function App() {
           <Route path="meals" element={<MealsPage />} />
           <Route path="monthly-cycles" element={<MonthlyCyclesPage />} />
           <Route path="finance" element={<FinancePage />} />
-          <Route
-            path="rice"
-            element={<ModulePlaceholder title="Rice management" />}
-          />
+          <Route path="rice" element={<RicePage />} />
           <Route
             path="settlements"
             element={<ModulePlaceholder title="Settlements" />}
