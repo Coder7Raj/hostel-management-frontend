@@ -102,7 +102,7 @@ function SidebarContent({ onNavigate, onCreateWorkspace }) {
           type="button"
           onClick={() => setWorkspaceMenuOpen((value) => !value)}
           aria-expanded={workspaceMenuOpen}
-          className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/6 p-3 text-left transition hover:border-white/20 hover:bg-white/[0.1]"
+          className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/6 p-3 text-left transition hover:border-white/20 hover:bg-white/10"
         >
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-cyan-400/15 text-cyan-300">
             <Building2 size={18} />

@@ -7,6 +7,7 @@ import PublicRoute from "./components/auth/PublicRoute";
 import AppLayout from "./components/layout/AppLayout";
 import AuthPage from "./features/auth/AuthPage";
 import DashboardPage from "./features/dashboard/DashboardPage";
+import FinancePage from "./features/finance/FinancePage";
 import JoinInvitationPage from "./features/invitations/JoinInvitationPage";
 import ManagerAssignmentsPage from "./features/manager-assignments/ManagerAssignmentsPage";
 import MealsPage from "./features/meals/MealsPage";
@@ -55,10 +56,7 @@ export default function App() {
 
           <Route path="meals" element={<MealsPage />} />
           <Route path="monthly-cycles" element={<MonthlyCyclesPage />} />
-          <Route
-            path="finance"
-            element={<ModulePlaceholder title="Finance & expenses" />}
-          />
+          <Route path="finance" element={<FinancePage />} />
           <Route
             path="rice"
             element={<ModulePlaceholder title="Rice management" />}
