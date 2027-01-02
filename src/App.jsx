@@ -15,6 +15,8 @@ import MonthlyCyclesPage from "./features/monthly-cycles/MonthlyCyclesPage";
 import ResidentsPage from "./features/residents/ResidentsPage";
 import RicePage from "./features/rice/RicePage";
 
+import SettlementsPage from "./features/settlements/SettlementsPage";
+
 function ModulePlaceholder({ title }) {
   return (
     <motion.div
@@ -59,10 +61,7 @@ export default function App() {
           <Route path="monthly-cycles" element={<MonthlyCyclesPage />} />
           <Route path="finance" element={<FinancePage />} />
           <Route path="rice" element={<RicePage />} />
-          <Route
-            path="settlements"
-            element={<ModulePlaceholder title="Settlements" />}
-          />
+          <Route path="settlements" element={<SettlementsPage />} />
           <Route
             path="reports"
             element={<ModulePlaceholder title="Reports & analytics" />}
