@@ -5,12 +5,14 @@ import {
   ArrowUpCircle,
   CalendarDays,
   CircleDollarSign,
+  Pencil,
   Plus,
   Receipt,
   RefreshCw,
   ShoppingBasket,
   Users,
   Wallet,
+  X,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -43,6 +45,7 @@ function getToday() {
 
 function toDhakaDate(value) {
   if (!value) return "";
+
   if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
     return value;
   }
@@ -176,12 +179,33 @@ function SectionHeading({ title, description, action }) {
   );
 }
 
+function CorrectionBadge({ revision, reason, correctedAt }) {
+  if (!revision || revision <= 0) return null;
+
+  return (
+    <div className="mt-2 rounded-lg bg-amber-50 px-3 py-2">
+      <p className="text-xs font-bold text-amber-800">
+        Corrected · Revision {revision}
+      </p>
+      {reason && (
+        <p className="mt-1 text-xs text-amber-700">Reason: {reason}</p>
+      )}
+      {correctedAt && (
+        <p className="mt-1 text-[11px] text-amber-600">
+          {formatDate(correctedAt)}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export default function FinancePage() {
   const queryClient = useQueryClient();
   const { selectedWorkspaceId, selectedWorkspace } = useWorkspace();
 
   const roles = selectedWorkspace?.roles || [];
   const canManage = roles.includes("MEAL_MANAGER");
+  const isMainAdmin = roles.includes("MAIN_ADMIN");
 
   const [requestedCycleId, setRequestedCycleId] = useState("");
   const [activeTab, setActiveTab] = useState("overview");
@@ -207,6 +231,32 @@ export default function FinancePage() {
     amount: "",
     transactionDate: getToday(),
     description: "",
+  });
+
+  const [adjustmentTarget, setAdjustmentTarget] = useState("");
+  const [adjustmentForm, setAdjustmentForm] = useState({
+    signedAmount: "",
+    transactionDate: getToday(),
+    reason: "",
+  });
+
+  const [marketCorrectionTarget, setMarketCorrectionTarget] = useState("");
+  const [marketCorrectionForm, setMarketCorrectionForm] = useState({
+    title: "",
+    description: "",
+    amount: "",
+    purchaseDate: getToday(),
+    reason: "",
+  });
+
+  const [expenseCorrectionTarget, setExpenseCorrectionTarget] = useState("");
+  const [expenseCorrectionForm, setExpenseCorrectionForm] = useState({
+    category: "AUNTY",
+    title: "",
+    description: "",
+    totalAmount: "",
+    expenseDate: getToday(),
+    reason: "",
   });
 
   const cyclesQuery = useQuery({
@@ -238,11 +288,17 @@ export default function FinancePage() {
   );
 
   const isOpen = selectedCycle?.status === "OPEN";
+  const isReopened = selectedCycle?.status === "REOPENED";
   const canWrite = canManage && isOpen;
+  const canHistoricalCorrect = canManage || isMainAdmin;
 
-  const financeBase = `/workspaces/${selectedWorkspaceId}/finance/${selectedCycleId}`;
+  const financeBase = selectedWorkspaceId
+    ? `/workspaces/${selectedWorkspaceId}/finance/${selectedCycleId}`
+    : "";
 
-  const expenseBase = `/workspaces/${selectedWorkspaceId}/expenses/${selectedCycleId}`;
+  const expenseBase = selectedWorkspaceId
+    ? `/workspaces/${selectedWorkspaceId}/expenses/${selectedCycleId}`
+    : "";
 
   const marketQuery = useQuery({
     queryKey: ["market-entries", selectedWorkspaceId, selectedCycleId],
@@ -295,6 +351,7 @@ export default function FinancePage() {
     });
   };
 
+  // Create market entry
   const marketMutation = useMutation({
     mutationFn: async (payload) => {
       const response = await api.post(`${financeBase}/market-entries`, payload);
@@ -313,6 +370,7 @@ export default function FinancePage() {
     onError: (error) => toast.error(getError(error)),
   });
 
+  // Create shared expense
   const expenseMutation = useMutation({
     mutationFn: async (payload) => {
       const response = await api.post(expenseBase, payload);
@@ -332,6 +390,7 @@ export default function FinancePage() {
     onError: (error) => toast.error(getError(error)),
   });
 
+  // Create deposit or withdrawal
   const transactionMutation = useMutation({
     mutationFn: async (payload) => {
       const response = await api.post(
@@ -349,6 +408,62 @@ export default function FinancePage() {
         transactionDate: getToday(),
         description: "",
       });
+      refreshAll();
+    },
+    onError: (error) => toast.error(getError(error)),
+  });
+
+  // Append a money adjustment. Original transaction remains unchanged.
+  const adjustmentMutation = useMutation({
+    mutationFn: async ({ transactionId, payload }) => {
+      const response = await api.post(
+        `${financeBase}/money-transactions/${transactionId}/adjustments`,
+        payload,
+      );
+      return response.data.data;
+    },
+    onSuccess: () => {
+      toast.success("Money adjustment recorded.");
+      setAdjustmentTarget("");
+      setAdjustmentForm({
+        signedAmount: "",
+        transactionDate: getToday(),
+        reason: "",
+      });
+      refreshAll();
+    },
+    onError: (error) => toast.error(getError(error)),
+  });
+
+  // Historical market entry correction
+  const marketCorrectionMutation = useMutation({
+    mutationFn: async ({ entryId, payload }) => {
+      const response = await api.patch(
+        `${financeBase}/market-entries/${entryId}/historical-corrections`,
+        payload,
+      );
+      return response.data.data;
+    },
+    onSuccess: () => {
+      toast.success("Historical market entry corrected.");
+      setMarketCorrectionTarget("");
+      refreshAll();
+    },
+    onError: (error) => toast.error(getError(error)),
+  });
+
+  // Historical shared expense correction
+  const expenseCorrectionMutation = useMutation({
+    mutationFn: async ({ expenseId, payload }) => {
+      const response = await api.patch(
+        `${expenseBase}/${expenseId}/historical-corrections`,
+        payload,
+      );
+      return response.data.data;
+    },
+    onSuccess: () => {
+      toast.success("Historical shared expense corrected.");
+      setExpenseCorrectionTarget("");
       refreshAll();
     },
     onError: (error) => toast.error(getError(error)),
@@ -404,6 +519,87 @@ export default function FinancePage() {
     });
   }
 
+  function submitAdjustment(event) {
+    event.preventDefault();
+
+    const amount = Number(adjustmentForm.signedAmount);
+
+    if (
+      !adjustmentTarget ||
+      !Number.isFinite(amount) ||
+      amount === 0 ||
+      !adjustmentForm.reason.trim() ||
+      adjustmentForm.reason.trim().length < 5
+    ) {
+      toast.error(
+        "Enter a non-zero amount and a reason of at least 5 characters.",
+      );
+      return;
+    }
+
+    adjustmentMutation.mutate({
+      transactionId: adjustmentTarget,
+      payload: {
+        signedAmount: adjustmentForm.signedAmount,
+        transactionDate: adjustmentForm.transactionDate,
+        reason: adjustmentForm.reason.trim(),
+      },
+    });
+  }
+
+  function submitMarketCorrection(event) {
+    event.preventDefault();
+
+    if (
+      !marketCorrectionTarget ||
+      !marketCorrectionForm.title.trim() ||
+      !Number.isFinite(Number(marketCorrectionForm.amount)) ||
+      Number(marketCorrectionForm.amount) <= 0 ||
+      marketCorrectionForm.reason.trim().length < 5
+    ) {
+      toast.error("Complete the correction fields and provide a reason.");
+      return;
+    }
+
+    marketCorrectionMutation.mutate({
+      entryId: marketCorrectionTarget,
+      payload: {
+        title: marketCorrectionForm.title.trim(),
+        description: marketCorrectionForm.description.trim() || null,
+        amount: marketCorrectionForm.amount,
+        purchaseDate: marketCorrectionForm.purchaseDate,
+        reason: marketCorrectionForm.reason.trim(),
+      },
+    });
+  }
+
+  function submitExpenseCorrection(event) {
+    event.preventDefault();
+
+    if (
+      !expenseCorrectionTarget ||
+      !expenseCorrectionForm.title.trim() ||
+      !Number.isFinite(Number(expenseCorrectionForm.totalAmount)) ||
+      Number(expenseCorrectionForm.totalAmount) <= 0 ||
+      expenseCorrectionForm.reason.trim().length < 5
+    ) {
+      toast.error("Complete the correction fields and provide a reason.");
+      return;
+    }
+
+    expenseCorrectionMutation.mutate({
+      expenseId: expenseCorrectionTarget,
+      payload: {
+        category: expenseCorrectionForm.category,
+        title: expenseCorrectionForm.title.trim(),
+        description: expenseCorrectionForm.description.trim() || null,
+        totalAmount: expenseCorrectionForm.totalAmount,
+        expenseDate: expenseCorrectionForm.expenseDate,
+        reason: expenseCorrectionForm.reason.trim(),
+      },
+    });
+  }
+
   const isLoading =
     cyclesQuery.isLoading ||
     (Boolean(selectedCycleId) &&
@@ -428,6 +624,7 @@ export default function FinancePage() {
 
   return (
     <div className="space-y-6">
+      {/* Page heading */}
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
           <div className="mb-2 flex items-center gap-2 text-sm font-medium text-blue-600">
@@ -447,7 +644,12 @@ export default function FinancePage() {
         <div className="flex flex-wrap items-center gap-2">
           <select
             value={selectedCycleId}
-            onChange={(event) => setRequestedCycleId(event.target.value)}
+            onChange={(event) => {
+              setRequestedCycleId(event.target.value);
+              setAdjustmentTarget("");
+              setMarketCorrectionTarget("");
+              setExpenseCorrectionTarget("");
+            }}
             className={`${inputClass} min-w-52 sm:w-auto`}
             disabled={cyclesQuery.isLoading || cycles.length === 0}
           >
@@ -471,6 +673,7 @@ export default function FinancePage() {
         </div>
       </div>
 
+      {/* Selected cycle */}
       {selectedCycle && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3">
           <div className="flex items-center gap-3">
@@ -499,14 +702,28 @@ export default function FinancePage() {
         />
       )}
 
-      {selectedCycle && !isOpen && (
+      {selectedCycle && !isOpen && !isReopened && (
         <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-amber-900">
           <AlertCircle size={19} className="mt-0.5 shrink-0" />
           <div>
             <p className="text-sm font-bold">This cycle is not open</p>
             <p className="mt-1 text-sm text-amber-800">
-              Financial records are read-only until the Main Admin opens this
-              monthly cycle.
+              Financial records are read-only. Normal entries and adjustments
+              require an OPEN cycle.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {selectedCycle && isReopened && (
+        <div className="flex items-start gap-3 rounded-2xl border border-orange-200 bg-orange-50 p-4 text-orange-900">
+          <AlertCircle size={19} className="mt-0.5 shrink-0" />
+          <div>
+            <p className="text-sm font-bold">Historical correction mode</p>
+            <p className="mt-1 text-sm text-orange-800">
+              This cycle has been reopened. Authorized managers can correct
+              historical market entries and shared expenses. Original records
+              are preserved.
             </p>
           </div>
         </div>
@@ -514,8 +731,9 @@ export default function FinancePage() {
 
       {selectedCycle && !canManage && (
         <div className="rounded-xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-800">
-          You have read-only access. Only the assigned Meal Manager can record
-          market entries, money transactions and shared expenses.
+          You have read-only access to normal financial operations. Only the
+          assigned Meal Manager can record market entries, money transactions
+          and shared expenses.
         </div>
       )}
 
@@ -539,6 +757,7 @@ export default function FinancePage() {
 
       {selectedCycle && (
         <>
+          {/* Summary cards */}
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <SummaryCard
               label="Market purchases"
@@ -569,6 +788,7 @@ export default function FinancePage() {
             />
           </div>
 
+          {/* Tabs */}
           <div className="flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">
             {TABS.map((tab) => (
               <button
@@ -592,6 +812,7 @@ export default function FinancePage() {
             </div>
           ) : (
             <>
+              {/* OVERVIEW */}
               {activeTab === "overview" && (
                 <div className="grid gap-6 xl:grid-cols-2">
                   <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -670,6 +891,7 @@ export default function FinancePage() {
                                   <ArrowUpCircle size={18} />
                                 )}
                               </div>
+
                               <div className="min-w-0">
                                 <p className="truncate text-sm font-semibold text-slate-800">
                                   {transaction.resident?.name || "Resident"}
@@ -754,6 +976,7 @@ export default function FinancePage() {
                 </div>
               )}
 
+              {/* MARKET ENTRIES */}
               {activeTab === "market" && (
                 <div className="space-y-6">
                   {canWrite && (
@@ -859,7 +1082,7 @@ export default function FinancePage() {
                       />
                     ) : (
                       <div className="overflow-x-auto">
-                        <table className="w-full min-w-150 text-left text-sm">
+                        <table className="w-full min-w-175 text-left text-sm">
                           <thead>
                             <tr className="border-b border-slate-100 text-xs text-slate-500">
                               <th className="pb-3 font-semibold">Purchase</th>
@@ -870,8 +1093,12 @@ export default function FinancePage() {
                               <th className="pb-3 text-right font-semibold">
                                 Amount
                               </th>
+                              <th className="pb-3 text-right font-semibold">
+                                Actions
+                              </th>
                             </tr>
                           </thead>
+
                           <tbody>
                             {marketEntries.map((entry) => (
                               <tr
@@ -880,20 +1107,47 @@ export default function FinancePage() {
                               >
                                 <td className="py-3 font-semibold text-slate-800">
                                   {entry.title}
-                                  {entry.correctionRevision > 0 && (
-                                    <span className="ml-2 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700">
-                                      Corrected
-                                    </span>
-                                  )}
+                                  <CorrectionBadge
+                                    revision={entry.correctionRevision}
+                                    reason={entry.correctionReason}
+                                    correctedAt={entry.correctedAt}
+                                  />
                                 </td>
+
                                 <td className="py-3 text-slate-500">
                                   {formatDate(entry.purchaseDate)}
                                 </td>
+
                                 <td className="max-w-56 truncate py-3 text-slate-500">
                                   {entry.description || "—"}
                                 </td>
+
                                 <td className="py-3 text-right font-bold text-slate-900">
                                   {money(entry.amount)}
+                                </td>
+
+                                <td className="py-3 text-right">
+                                  {isReopened && canHistoricalCorrect && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setMarketCorrectionTarget(entry.id);
+                                        setMarketCorrectionForm({
+                                          title: entry.title || "",
+                                          description: entry.description || "",
+                                          amount: entry.amount || "",
+                                          purchaseDate: toDhakaDate(
+                                            entry.purchaseDate,
+                                          ),
+                                          reason: "",
+                                        });
+                                      }}
+                                      className="inline-flex items-center gap-1 rounded-lg bg-orange-50 px-3 py-2 text-xs font-bold text-orange-700 hover:bg-orange-100"
+                                    >
+                                      <Pencil size={13} />
+                                      Correct
+                                    </button>
+                                  )}
                                 </td>
                               </tr>
                             ))}
@@ -902,9 +1156,129 @@ export default function FinancePage() {
                       </div>
                     )}
                   </section>
+
+                  {marketCorrectionTarget &&
+                    isReopened &&
+                    canHistoricalCorrect && (
+                      <section className="rounded-2xl border border-orange-200 bg-orange-50/40 p-5">
+                        <SectionHeading
+                          title="Historical market correction"
+                          description="The original market entry will be preserved. A new correction revision will be recorded."
+                          action={
+                            <button
+                              type="button"
+                              onClick={() => setMarketCorrectionTarget("")}
+                              className="rounded-lg p-2 text-slate-500 hover:bg-white"
+                              aria-label="Cancel correction"
+                            >
+                              <X size={18} />
+                            </button>
+                          }
+                        />
+
+                        <form
+                          onSubmit={submitMarketCorrection}
+                          className="space-y-4"
+                        >
+                          <div className="grid gap-4 sm:grid-cols-2">
+                            <Field label="Purchase title">
+                              <input
+                                className={inputClass}
+                                value={marketCorrectionForm.title}
+                                onChange={(event) =>
+                                  setMarketCorrectionForm({
+                                    ...marketCorrectionForm,
+                                    title: event.target.value,
+                                  })
+                                }
+                                maxLength={120}
+                                required
+                              />
+                            </Field>
+
+                            <Field label="Corrected amount (৳)">
+                              <input
+                                className={inputClass}
+                                type="number"
+                                min="0.01"
+                                step="0.01"
+                                value={marketCorrectionForm.amount}
+                                onChange={(event) =>
+                                  setMarketCorrectionForm({
+                                    ...marketCorrectionForm,
+                                    amount: event.target.value,
+                                  })
+                                }
+                                required
+                              />
+                            </Field>
+
+                            <Field label="Corrected purchase date">
+                              <input
+                                className={inputClass}
+                                type="date"
+                                min={toDhakaDate(selectedCycle.startsAt)}
+                                max={toDhakaDate(selectedCycle.endsAt)}
+                                value={marketCorrectionForm.purchaseDate}
+                                onChange={(event) =>
+                                  setMarketCorrectionForm({
+                                    ...marketCorrectionForm,
+                                    purchaseDate: event.target.value,
+                                  })
+                                }
+                                required
+                              />
+                            </Field>
+
+                            <Field label="Description">
+                              <input
+                                className={inputClass}
+                                value={marketCorrectionForm.description}
+                                onChange={(event) =>
+                                  setMarketCorrectionForm({
+                                    ...marketCorrectionForm,
+                                    description: event.target.value,
+                                  })
+                                }
+                                maxLength={1000}
+                              />
+                            </Field>
+
+                            <div className="sm:col-span-2">
+                              <Field label="Correction reason (required)">
+                                <textarea
+                                  className={`${inputClass} min-h-20 resize-y`}
+                                  value={marketCorrectionForm.reason}
+                                  onChange={(event) =>
+                                    setMarketCorrectionForm({
+                                      ...marketCorrectionForm,
+                                      reason: event.target.value,
+                                    })
+                                  }
+                                  minLength={5}
+                                  maxLength={1000}
+                                  required
+                                />
+                              </Field>
+                            </div>
+                          </div>
+
+                          <button
+                            type="submit"
+                            disabled={marketCorrectionMutation.isPending}
+                            className="rounded-xl bg-orange-600 px-5 py-3 text-sm font-bold text-white hover:bg-orange-700 disabled:opacity-50"
+                          >
+                            {marketCorrectionMutation.isPending
+                              ? "Saving correction..."
+                              : "Save historical correction"}
+                          </button>
+                        </form>
+                      </section>
+                    )}
                 </div>
               )}
 
+              {/* SHARED EXPENSES */}
               {activeTab === "expenses" && (
                 <div className="space-y-6">
                   {canWrite && (
@@ -1047,35 +1421,63 @@ export default function FinancePage() {
                             className="rounded-xl border border-slate-200 p-4"
                           >
                             <div className="flex flex-wrap items-start justify-between gap-3">
-                              <div>
+                              <div className="min-w-0">
                                 <div className="flex flex-wrap items-center gap-2">
                                   <h3 className="font-bold text-slate-900">
                                     {expense.title}
                                   </h3>
+
                                   <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-bold text-slate-600">
                                     {expense.category}
                                   </span>
-                                  {expense.correctionRevision > 0 && (
-                                    <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-bold text-amber-700">
-                                      Corrected
-                                    </span>
-                                  )}
                                 </div>
+
                                 <p className="mt-1 text-xs text-slate-500">
                                   {formatDate(expense.expenseDate)}
                                   {expense.description
                                     ? ` · ${expense.description}`
                                     : ""}
                                 </p>
+
+                                <CorrectionBadge
+                                  revision={expense.correctionRevision}
+                                  reason={expense.correctionReason}
+                                  correctedAt={expense.correctedAt}
+                                />
                               </div>
 
-                              <div className="text-right">
-                                <p className="text-lg font-bold text-slate-900">
-                                  {money(expense.totalAmount)}
-                                </p>
-                                <p className="text-xs text-slate-500">
-                                  {expense.allocations?.length || 0} residents
-                                </p>
+                              <div className="flex flex-wrap items-center gap-3">
+                                <div className="text-right">
+                                  <p className="text-lg font-bold text-slate-900">
+                                    {money(expense.totalAmount)}
+                                  </p>
+                                  <p className="text-xs text-slate-500">
+                                    {expense.allocations?.length || 0} residents
+                                  </p>
+                                </div>
+
+                                {isReopened && canHistoricalCorrect && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setExpenseCorrectionTarget(expense.id);
+                                      setExpenseCorrectionForm({
+                                        category: expense.category || "OTHER",
+                                        title: expense.title || "",
+                                        description: expense.description || "",
+                                        totalAmount: expense.totalAmount || "",
+                                        expenseDate: toDhakaDate(
+                                          expense.expenseDate,
+                                        ),
+                                        reason: "",
+                                      });
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded-lg bg-orange-50 px-3 py-2 text-xs font-bold text-orange-700 hover:bg-orange-100"
+                                  >
+                                    <Pencil size={13} />
+                                    Correct
+                                  </button>
+                                )}
                               </div>
                             </div>
 
@@ -1105,6 +1507,7 @@ export default function FinancePage() {
                                             ""}
                                         </p>
                                       </div>
+
                                       <span className="shrink-0 text-sm font-bold text-slate-800">
                                         {money(allocation.amount)}
                                       </span>
@@ -1118,9 +1521,160 @@ export default function FinancePage() {
                       </div>
                     )}
                   </section>
+
+                  {expenseCorrectionTarget &&
+                    isReopened &&
+                    canHistoricalCorrect && (
+                      <section className="rounded-2xl border border-orange-200 bg-orange-50/40 p-5">
+                        <SectionHeading
+                          title="Historical shared expense correction"
+                          description="The original expense is preserved. Previous allocations are reversed and corrected allocations are created."
+                          action={
+                            <button
+                              type="button"
+                              onClick={() => setExpenseCorrectionTarget("")}
+                              className="rounded-lg p-2 text-slate-500 hover:bg-white"
+                              aria-label="Cancel correction"
+                            >
+                              <X size={18} />
+                            </button>
+                          }
+                        />
+
+                        <form
+                          onSubmit={submitExpenseCorrection}
+                          className="space-y-4"
+                        >
+                          <div className="grid gap-4 sm:grid-cols-2">
+                            <Field label="Category">
+                              <select
+                                className={inputClass}
+                                value={expenseCorrectionForm.category}
+                                onChange={(event) =>
+                                  setExpenseCorrectionForm({
+                                    ...expenseCorrectionForm,
+                                    category: event.target.value,
+                                  })
+                                }
+                              >
+                                {EXPENSE_CATEGORIES.map((category) => (
+                                  <option
+                                    key={category.value}
+                                    value={category.value}
+                                  >
+                                    {category.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </Field>
+
+                            <Field label="Expense title">
+                              <input
+                                className={inputClass}
+                                value={expenseCorrectionForm.title}
+                                onChange={(event) =>
+                                  setExpenseCorrectionForm({
+                                    ...expenseCorrectionForm,
+                                    title: event.target.value,
+                                  })
+                                }
+                                maxLength={120}
+                                required
+                              />
+                            </Field>
+
+                            <Field label="Corrected total amount (৳)">
+                              <input
+                                className={inputClass}
+                                type="number"
+                                min="0.01"
+                                step="0.01"
+                                value={expenseCorrectionForm.totalAmount}
+                                onChange={(event) =>
+                                  setExpenseCorrectionForm({
+                                    ...expenseCorrectionForm,
+                                    totalAmount: event.target.value,
+                                  })
+                                }
+                                required
+                              />
+                            </Field>
+
+                            <Field label="Corrected expense date">
+                              <input
+                                className={inputClass}
+                                type="date"
+                                min={toDhakaDate(selectedCycle.startsAt)}
+                                max={toDhakaDate(selectedCycle.endsAt)}
+                                value={expenseCorrectionForm.expenseDate}
+                                onChange={(event) =>
+                                  setExpenseCorrectionForm({
+                                    ...expenseCorrectionForm,
+                                    expenseDate: event.target.value,
+                                  })
+                                }
+                                required
+                              />
+                            </Field>
+
+                            <div className="sm:col-span-2">
+                              <Field label="Description">
+                                <textarea
+                                  className={`${inputClass} min-h-20 resize-y`}
+                                  value={expenseCorrectionForm.description}
+                                  onChange={(event) =>
+                                    setExpenseCorrectionForm({
+                                      ...expenseCorrectionForm,
+                                      description: event.target.value,
+                                    })
+                                  }
+                                  maxLength={1000}
+                                />
+                              </Field>
+                            </div>
+
+                            <div className="sm:col-span-2">
+                              <Field label="Correction reason (required)">
+                                <textarea
+                                  className={`${inputClass} min-h-20 resize-y`}
+                                  value={expenseCorrectionForm.reason}
+                                  onChange={(event) =>
+                                    setExpenseCorrectionForm({
+                                      ...expenseCorrectionForm,
+                                      reason: event.target.value,
+                                    })
+                                  }
+                                  minLength={5}
+                                  maxLength={1000}
+                                  required
+                                />
+                              </Field>
+                            </div>
+                          </div>
+
+                          <div className="rounded-xl bg-orange-100 p-3 text-xs leading-5 text-orange-900">
+                            The backend will reverse the previous resident
+                            ledger allocations and create new allocations using
+                            the corrected total. The original allocation
+                            membership list is retained.
+                          </div>
+
+                          <button
+                            type="submit"
+                            disabled={expenseCorrectionMutation.isPending}
+                            className="rounded-xl bg-orange-600 px-5 py-3 text-sm font-bold text-white hover:bg-orange-700 disabled:opacity-50"
+                          >
+                            {expenseCorrectionMutation.isPending
+                              ? "Saving correction..."
+                              : "Save historical correction"}
+                          </button>
+                        </form>
+                      </section>
+                    )}
                 </div>
               )}
 
+              {/* MONEY LEDGER */}
               {activeTab === "ledger" && (
                 <div className="space-y-6">
                   {canWrite && (
@@ -1145,6 +1699,7 @@ export default function FinancePage() {
                               required
                             >
                               <option value="">Select resident</option>
+
                               {residents.map((resident) => (
                                 <option
                                   key={resident.membershipId}
@@ -1265,6 +1820,7 @@ export default function FinancePage() {
                               </th>
                             </tr>
                           </thead>
+
                           <tbody>
                             {residents.map((resident) => (
                               <tr
@@ -1274,9 +1830,11 @@ export default function FinancePage() {
                                 <td className="py-3 font-semibold text-slate-800">
                                   {resident.user?.name || "Resident"}
                                 </td>
+
                                 <td className="py-3 text-slate-500">
                                   {resident.user?.email || "—"}
                                 </td>
+
                                 <td
                                   className={`py-3 text-right font-bold ${
                                     Number(resident.cycleNetBalance) >= 0
@@ -1307,7 +1865,7 @@ export default function FinancePage() {
                       />
                     ) : (
                       <div className="overflow-x-auto">
-                        <table className="w-full min-w-[650px] text-left text-sm">
+                        <table className="w-full min-w-[750px] text-left text-sm">
                           <thead>
                             <tr className="border-b border-slate-100 text-xs text-slate-500">
                               <th className="pb-3 font-semibold">Resident</th>
@@ -1319,47 +1877,186 @@ export default function FinancePage() {
                               <th className="pb-3 text-right font-semibold">
                                 Amount
                               </th>
+                              <th className="pb-3 text-right font-semibold">
+                                Actions
+                              </th>
                             </tr>
                           </thead>
+
                           <tbody>
-                            {transactions.map((transaction) => (
-                              <tr
-                                key={transaction.id}
-                                className="border-b border-slate-50 last:border-0"
-                              >
-                                <td className="py-3 font-semibold text-slate-800">
-                                  {transaction.resident?.name || "Resident"}
-                                </td>
-                                <td className="py-3">
-                                  <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">
-                                    {transaction.type}
-                                  </span>
-                                </td>
-                                <td className="py-3 text-slate-500">
-                                  {formatDate(transaction.transactionDate)}
-                                </td>
-                                <td className="max-w-52 truncate py-3 text-slate-500">
-                                  {transaction.description || "—"}
-                                </td>
-                                <td
-                                  className={`py-3 text-right font-bold ${
-                                    Number(transaction.signedAmount) >= 0
-                                      ? "text-emerald-600"
-                                      : "text-red-600"
-                                  }`}
+                            {transactions.map((transaction) => {
+                              const canAdjust =
+                                canWrite &&
+                                ["DEPOSIT", "WITHDRAWAL", "REFUND"].includes(
+                                  transaction.type,
+                                ) &&
+                                !transaction.originalTransactionId;
+
+                              return (
+                                <tr
+                                  key={transaction.id}
+                                  className="border-b border-slate-50 last:border-0"
                                 >
-                                  {Number(transaction.signedAmount) > 0
-                                    ? "+"
-                                    : ""}
-                                  {money(transaction.signedAmount)}
-                                </td>
-                              </tr>
-                            ))}
+                                  <td className="py-3 font-semibold text-slate-800">
+                                    {transaction.resident?.name || "Resident"}
+                                  </td>
+
+                                  <td className="py-3">
+                                    <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">
+                                      {transaction.type}
+                                    </span>
+                                  </td>
+
+                                  <td className="py-3 text-slate-500">
+                                    {formatDate(transaction.transactionDate)}
+                                  </td>
+
+                                  <td className="max-w-52 py-3 text-slate-500">
+                                    <p className="truncate">
+                                      {transaction.description || "—"}
+                                    </p>
+
+                                    {transaction.correctionReason && (
+                                      <p className="mt-1 text-xs text-amber-700">
+                                        Reason: {transaction.correctionReason}
+                                      </p>
+                                    )}
+                                  </td>
+
+                                  <td
+                                    className={`py-3 text-right font-bold ${
+                                      Number(transaction.signedAmount) >= 0
+                                        ? "text-emerald-600"
+                                        : "text-red-600"
+                                    }`}
+                                  >
+                                    {Number(transaction.signedAmount) > 0
+                                      ? "+"
+                                      : ""}
+                                    {money(transaction.signedAmount)}
+                                  </td>
+
+                                  <td className="py-3 text-right">
+                                    {canAdjust && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setAdjustmentTarget(transaction.id);
+                                          setAdjustmentForm({
+                                            signedAmount: "",
+                                            transactionDate: toDhakaDate(
+                                              transaction.transactionDate,
+                                            ),
+                                            reason: "",
+                                          });
+                                        }}
+                                        className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-3 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100"
+                                      >
+                                        <Pencil size={13} />
+                                        Adjust
+                                      </button>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
                           </tbody>
                         </table>
                       </div>
                     )}
                   </section>
+
+                  {adjustmentTarget && canWrite && (
+                    <section className="rounded-2xl border border-blue-200 bg-blue-50/40 p-5">
+                      <SectionHeading
+                        title="Adjust money transaction"
+                        description="This creates a new adjustment entry. The original transaction will not be changed."
+                        action={
+                          <button
+                            type="button"
+                            onClick={() => setAdjustmentTarget("")}
+                            className="rounded-lg p-2 text-slate-500 hover:bg-white"
+                            aria-label="Cancel adjustment"
+                          >
+                            <X size={18} />
+                          </button>
+                        }
+                      />
+
+                      <form onSubmit={submitAdjustment} className="space-y-4">
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          <Field label="Signed adjustment amount (৳)">
+                            <input
+                              className={inputClass}
+                              type="number"
+                              step="0.01"
+                              placeholder="Example: 100 or -50"
+                              value={adjustmentForm.signedAmount}
+                              onChange={(event) =>
+                                setAdjustmentForm({
+                                  ...adjustmentForm,
+                                  signedAmount: event.target.value,
+                                })
+                              }
+                              required
+                            />
+                          </Field>
+
+                          <Field label="Adjustment date">
+                            <input
+                              className={inputClass}
+                              type="date"
+                              min={toDhakaDate(selectedCycle.startsAt)}
+                              max={toDhakaDate(selectedCycle.endsAt)}
+                              value={adjustmentForm.transactionDate}
+                              onChange={(event) =>
+                                setAdjustmentForm({
+                                  ...adjustmentForm,
+                                  transactionDate: event.target.value,
+                                })
+                              }
+                              required
+                            />
+                          </Field>
+
+                          <div className="sm:col-span-2">
+                            <Field label="Reason (required)">
+                              <textarea
+                                className={`${inputClass} min-h-20 resize-y`}
+                                placeholder="Explain why this transaction needs adjustment"
+                                value={adjustmentForm.reason}
+                                onChange={(event) =>
+                                  setAdjustmentForm({
+                                    ...adjustmentForm,
+                                    reason: event.target.value,
+                                  })
+                                }
+                                minLength={5}
+                                maxLength={1000}
+                                required
+                              />
+                            </Field>
+                          </div>
+                        </div>
+
+                        <p className="text-xs text-slate-500">
+                          Positive amount adds money to the resident account.
+                          Negative amount deducts money from the resident
+                          account.
+                        </p>
+
+                        <button
+                          type="submit"
+                          disabled={adjustmentMutation.isPending}
+                          className="rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-50"
+                        >
+                          {adjustmentMutation.isPending
+                            ? "Saving adjustment..."
+                            : "Save money adjustment"}
+                        </button>
+                      </form>
+                    </section>
+                  )}
                 </div>
               )}
             </>
